@@ -1,0 +1,36 @@
+{
+  "status": "OPTIMAL",
+  "assignments": [
+    {
+      "employee": "A",
+      "gym": "North",
+      "slot": "Mon-7"
+    },
+    {
+      "employee": "A",
+      "gym": "North",
+      "slot": "Mon-9"
+    },
+    {
+      "employee": "A",
+      "gym": "North",
+      "slot": "Mon-10"
+    },
+    {
+      "employee": "B",
+      "gym": "North",
+      "slot": "Mon-8"
+    }
+  ],
+  "hours_by_employee": {
+    "A": 3,
+    "B": 1
+  },
+  "required_slots": 4,
+  "objective_value": 666.0,
+  "wall_time_seconds": 0.013158000000000001,
+  "coverage_gaps": [],
+  "exact_status": null,
+  "coverage_complete": true,
+  "coverage_ratio": 1.0
+}

@@ -1,10 +1,28 @@
-"""Run with: python3 smoke_test.py"""
+"""Run with: python3 smoke_test.py [--output-dir DIRECTORY]."""
 
+import argparse
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 
+from schedule_output import (
+    export_schedule_csv,
+    export_schedule_json,
+    export_schedule_xlsx,
+    format_schedule_report,
+)
 from schedule_types import Gym, ScheduleInput, ScheduleResult, SolverOptions
 from shift_scheduler import solve_schedule
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run the gym scheduling smoke test.")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="also export the demonstrated schedule as CSV, JSON, and Excel into this directory",
+    )
+    return parser.parse_args()
 
 
 def verify_hard_constraints(data: ScheduleInput, result: ScheduleResult) -> None:
@@ -44,6 +62,7 @@ def verify_hard_constraints(data: ScheduleInput, result: ScheduleResult) -> None
 
 
 def main() -> None:
+    args = parse_args()
     fair_data = ScheduleInput(
         employees=("A", "B"),
         gyms=(
@@ -79,7 +98,7 @@ def main() -> None:
         slots=("Mon-7",),
         availability={"A": ()},
     )
-    unavailable_result = solve_schedule(unavailable_data)
+    unavailable_result = solve_schedule(unavailable_data, fallback_to_partial=False)
     assert unavailable_result.status == "INFEASIBLE"
     assert unavailable_result.assignments == ()
 
@@ -89,7 +108,7 @@ def main() -> None:
         slots=("Mon-7", "Mon-8"),
         availability={"A": ("Mon-7",)},
     )
-    insufficient_result = solve_schedule(insufficient_data)
+    insufficient_result = solve_schedule(insufficient_data, fallback_to_partial=False)
     assert insufficient_result.status == "INFEASIBLE"
 
     empty_data = ScheduleInput(
@@ -207,7 +226,7 @@ def main() -> None:
         max_hours=1,
         gym_preferences={"A": ("Main",)},
     )
-    strict_partial_attempt = solve_schedule(partial_data)
+    strict_partial_attempt = solve_schedule(partial_data, fallback_to_partial=False)
     assert strict_partial_attempt.status == "INFEASIBLE"
     assert strict_partial_attempt.assignments == ()
 
@@ -234,6 +253,16 @@ def main() -> None:
     print("Gym ranking takes priority over fairness when selecting a valid schedule.")
     print("Distinguished workers' time and gym preferences are prioritized.")
     print("Infeasible exact coverage falls back to a partial schedule with explicit gaps.")
+    print()
+    print(format_schedule_report(fair_result, fair_data))
+    if args.output_dir is not None:
+        csv_paths = export_schedule_csv(fair_result, args.output_dir)
+        json_path = export_schedule_json(fair_result, args.output_dir)
+        xlsx_path = export_schedule_xlsx(fair_result, args.output_dir, fair_data)
+        print()
+        print(f"CSV output: {', '.join(str(path) for path in csv_paths)}")
+        print(f"JSON output: {json_path}")
+        print(f"Excel output: {xlsx_path}")
 
 
 if __name__ == "__main__":
