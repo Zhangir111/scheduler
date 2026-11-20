@@ -219,6 +219,7 @@ def main() -> None:
     assert not partial_result.coverage_complete
     assert partial_result.coverage_gaps[0].gym == "Secondary"
     assert partial_result.coverage_gaps[0].unfilled_workers == 1
+    assert partial_result.objective_value == 0.0
 
     complete_fallback_attempt = solve_schedule(fair_data, fallback_to_partial=True)
     assert complete_fallback_attempt.exact_status is None

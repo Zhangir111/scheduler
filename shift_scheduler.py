@@ -100,9 +100,7 @@ def _validate_input(data: ScheduleInput) -> None:
 
     for employee, ranking in data.gym_preferences.items():
         if employee not in employee_set:
-            raise ValueError(
-                f"gym preference key {employee!r} is not a known employee"
-            )
+            raise ValueError(f"gym preference key {employee!r} is not a known employee")
         if any(not isinstance(name, str) or not name for name in ranking):
             raise ValueError(
                 f"gym preference ranking for {employee!r} must contain "
@@ -152,7 +150,8 @@ def solve_schedule(
     The fallback is attempted when the exact model is infeasible or cannot
     produce a solution within its time limit.
     ``max_time_in_seconds`` applies to each attempt, so a fallback call may use
-    up to twice that time.
+    up to twice that time. Fairness is optimized for exact schedules only; the
+    partial fallback prioritizes coverage and preferences without fairness.
     """
     if not isinstance(fallback_to_partial, bool):
         raise TypeError("fallback_to_partial must be a bool")
@@ -188,9 +187,7 @@ def _solve_schedule_model(
     availability = {
         employee: set(data.availability[employee]) for employee in employees
     }
-    open_slots_by_gym = {
-        gym.name: set(gym.open_slots) for gym in gyms
-    }
+    open_slots_by_gym = {gym.name: set(gym.open_slots) for gym in gyms}
     active_gym_slots = tuple(
         (gym, slot)
         for gym in gyms
@@ -201,7 +198,7 @@ def _solve_schedule_model(
         len(open_slots_by_gym[gym.name]) * gym.workers_per_slot for gym in gyms
     )
 
-    # TODO: Support arbitrary interval lengths, such as 9:00-9:20 or 9:00-9:25.
+    # TODO (maybe): Support arbitrary interval lengths, such as 9:00-9:20 or 9:00-9:25. Idk, i guess the smaller intervals are only for closing - so we can just assume all intervals are hour long, and in the output, extend the closing shifts by n-minutes.
     # Represent durations in integer minutes and use duration-weighted values
     # for employee caps, fairness targets, and reported hours.
     model = cp_model.CpModel()
@@ -220,9 +217,7 @@ def _solve_schedule_model(
         for slot in slots:
             if slot not in open_slots_by_gym[gym.name]:
                 continue
-            staffed = sum(
-                assigned[employee, gym.name, slot] for employee in employees
-            )
+            staffed = sum(assigned[employee, gym.name, slot] for employee in employees)
             if partial_coverage and gym.workers_per_slot:
                 unfilled = model.new_int_var(
                     0,
@@ -252,10 +247,7 @@ def _solve_schedule_model(
                     model.add(assigned[employee, gym.name, slot] == 0)
 
         model.add(
-            sum(
-                assigned[employee, gym.name, slot]
-                for gym, slot in active_gym_slots
-            )
+            sum(assigned[employee, gym.name, slot] for gym, slot in active_gym_slots)
             <= data.max_hours
         )
 
@@ -268,24 +260,16 @@ def _solve_schedule_model(
     }
 
     for employee in employees:
-        priority = (
-            "distinguished"
-            if employee in distinguished_employees
-            else "other"
-        )
+        priority = "distinguished" if employee in distinguished_employees else "other"
 
         time_ranking = tuple(data.time_preferences.get(employee, ()))
         if time_ranking:
             time_ranks = {slot: rank for rank, slot in enumerate(time_ranking)}
             unranked_penalty = len(time_ranking)
             for slot in slots:
-                if (
-                    slot not in availability[employee]
-                    or not any(
-                        gym.workers_per_slot > 0
-                        and slot in open_slots_by_gym[gym.name]
-                        for gym in gyms
-                    )
+                if slot not in availability[employee] or not any(
+                    gym.workers_per_slot > 0 and slot in open_slots_by_gym[gym.name]
+                    for gym in gyms
                 ):
                     continue
                 rank = time_ranks.get(slot, unranked_penalty)
@@ -293,17 +277,16 @@ def _solve_schedule_model(
                     work_at_slot = sum(
                         assigned[employee, gym.name, slot]
                         for gym in gyms
-                        if slot in open_slots_by_gym[gym.name]
+                        if (
+                            gym.workers_per_slot > 0
+                            and slot in open_slots_by_gym[gym.name]
+                        )
                     )
-                    preference_terms[f"{priority}_time"].append(
-                        rank * work_at_slot
-                    )
+                    preference_terms[f"{priority}_time"].append(rank * work_at_slot)
 
         gym_ranking = tuple(data.gym_preferences.get(employee, ()))
         if gym_ranking:
-            gym_ranks = {
-                gym_name: rank for rank, gym_name in enumerate(gym_ranking)
-            }
+            gym_ranks = {gym_name: rank for rank, gym_name in enumerate(gym_ranking)}
             unranked_penalty = len(gym_ranking)
             for gym, slot in active_gym_slots:
                 rank = gym_ranks.get(gym.name, unranked_penalty)
@@ -313,16 +296,10 @@ def _solve_schedule_model(
                     )
 
     fairness_deviations = []
-    if data.use_fairness:
-        open_slots = {
-            slot
-            for gym in gyms
-            if gym.workers_per_slot > 0
-            for slot in open_slots_by_gym[gym.name]
-        }
+    if data.use_fairness and not partial_coverage:
+        open_slots = {slot for gym in gyms for slot in open_slots_by_gym[gym.name]}
         available_hours = {
-            employee: len(availability[employee] & open_slots)
-            for employee in employees
+            employee: len(availability[employee] & open_slots) for employee in employees
         }
         total_available_hours = sum(available_hours.values())
         if total_available_hours:
@@ -334,12 +311,9 @@ def _solve_schedule_model(
                     target_numerator + total_available_hours // 2
                 ) // total_available_hours
                 employee_hours = sum(
-                    assigned[employee, gym.name, slot]
-                    for gym, slot in active_gym_slots
+                    assigned[employee, gym.name, slot] for gym, slot in active_gym_slots
                 )
-                max_deviation = max(
-                    data.max_hours * FAIRNESS_SCALE, target_scaled
-                )
+                max_deviation = max(data.max_hours * FAIRNESS_SCALE, target_scaled)
                 deviation = model.new_int_var(
                     0, max_deviation, f"fairness_deviation_{employee_index}"
                 )
@@ -421,17 +395,12 @@ def _solve_schedule_model(
             for (gym, slot), unfilled in unfilled_by_gym_slot.items()
             if solver.value(unfilled)
         )
-        last_objective_value = (
-            solver.objective_value if objective is not None else None
-        )
+        last_objective_value = solver.objective_value if objective is not None else None
 
         if status_code != cp_model.OPTIMAL:
             all_stages_optimal = False
 
-        if (
-            objective is not None
-            and stage_index < len(stages) - 1
-        ):
+        if objective is not None and stage_index < len(stages) - 1:
             model.add(objective == solver.value(objective))
 
     if last_assignments is None:
@@ -446,9 +415,7 @@ def _solve_schedule_model(
 
     hours_by_employee = {
         employee: sum(
-            1
-            for assignment in last_assignments
-            if assignment.employee == employee
+            1 for assignment in last_assignments if assignment.employee == employee
         )
         for employee in employees
     }
