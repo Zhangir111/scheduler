@@ -1,0 +1,5 @@
+employee,distinguished,available_slots,preferred_slots,preferred_gyms
+Alex,true,Mon-7;Mon-8;Mon-9;Mon-10,Mon-7;Mon-8,Main
+Blair,false,Mon-7;Mon-8;Mon-9;Mon-10,Mon-9;Mon-10,Secondary;Main
+Casey,false,Mon-7;Mon-8;Mon-9;Mon-10,Mon-7;Mon-9,Main
+Drew,false,Mon-7;Mon-8;Mon-9;Mon-10,Mon-8;Mon-10,Secondary;Main

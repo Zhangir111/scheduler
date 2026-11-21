@@ -13,8 +13,8 @@ from typing import Any
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.worksheet.table import Table, TableStyleInfo
+from openpyxl.worksheet.worksheet import Worksheet
 
 from schedule_types import ScheduleInput, ScheduleResult
 
@@ -57,6 +57,7 @@ _TIME_PATTERN = re.compile(
 
 
 def _slot_sort_key(slot: object) -> tuple[int, tuple[tuple[int, int | str], ...]]:
+    """Build a sortable key that orders recognized weekdays and numeric parts."""
     label = str(slot).casefold()
     weekday = next(
         (order for name, order in _WEEKDAY_ORDER.items() if label.startswith(name)),
@@ -69,7 +70,9 @@ def _slot_sort_key(slot: object) -> tuple[int, tuple[tuple[int, int | str], ...]
     return weekday, parts
 
 
+
 def _ordered_slots(slots: set[object], data: ScheduleInput | None) -> list[object]:
+    """Order slots by input sequence when available, otherwise by their labels."""
     if data is not None:
         order = {slot: index for index, slot in enumerate(data.slots)}
         return sorted(
@@ -84,10 +87,12 @@ def _ordered_slots(slots: set[object], data: ScheduleInput | None) -> list[objec
 
 
 def _display_slot(slot: object) -> str:
+    """Convert a slot value to the text used in reports and exports."""
     return str(slot)
 
 
 def _json_value(value: object) -> Any:
+    """Convert common non-JSON slot values into JSON-compatible values."""
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, tuple):
@@ -96,12 +101,14 @@ def _json_value(value: object) -> Any:
 
 
 def _parse_weekday(value: object) -> int | None:
+    """Return a weekday index for a full/abbreviated name or 0-based integer."""
     if isinstance(value, int) and not isinstance(value, bool):
         return value if 0 <= value < len(_WEEKDAY_NAMES) else None
     return _WEEKDAY_ORDER.get(str(value).strip().casefold())
 
 
 def _parse_hour(value: object) -> int | None:
+    """Return a 0-23 hour for numeric, 24-hour, or AM/PM values."""
     if isinstance(value, int) and not isinstance(value, bool):
         return value if 0 <= value < 24 else None
 
@@ -121,6 +128,11 @@ def _parse_hour(value: object) -> int | None:
 
 
 def _parse_slot_coordinates(slot: object) -> tuple[int, int] | None:
+    """Parse a slot into ``(weekday_index, hour)`` when its format is recognized.
+
+    Supports tuples such as ``("Tuesday", 9)`` and strings containing a
+    weekday and time, such as ``"Mon-9"`` or ``"Monday 16:00"``.
+    """
     if isinstance(slot, tuple) and len(slot) >= 2:
         day = _parse_weekday(slot[0])
         hour = _parse_hour(slot[1])
@@ -139,6 +151,7 @@ def _parse_slot_coordinates(slot: object) -> tuple[int, int] | None:
 
 
 def _hour_label(hour: int) -> str:
+    """Format a 0-23 hour as a compact spreadsheet heading, such as ``4p``."""
     suffix = "a" if hour < 12 else "p"
     display_hour = hour % 12 or 12
     return f"{display_hour}{suffix}"
@@ -147,7 +160,16 @@ def _hour_label(hour: int) -> str:
 def format_schedule_report(
     result: ScheduleResult, data: ScheduleInput | None = None
 ) -> str:
-    """Return a human-readable report for a schedule result."""
+    """Format solver diagnostics, coverage, assignments, and workload as text.
+
+    Args:
+        result: Solver output to summarize.
+        data: Optional original input for employee ordering, availability, and
+            weekly hour-cap details.
+
+    Returns:
+        A multiline console-ready report.
+    """
     required = result.required_slots
     if required:
         coverage_percent = len(result.assignments) / required * 100
@@ -276,7 +298,11 @@ def format_schedule_report(
 def export_schedule_csv(
     result: ScheduleResult, output_dir: str | Path
 ) -> tuple[Path, ...]:
-    """Write schedule.csv and, when needed, coverage_gaps.csv."""
+    """Write assignment CSV and an optional CSV describing coverage gaps.
+
+    Creates ``output_dir`` if needed. The returned paths include
+    ``schedule.csv`` and include ``coverage_gaps.csv`` only when gaps exist.
+    """
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -310,11 +336,16 @@ def export_schedule_csv(
                     (gap.gym, _display_slot(gap.slot), gap.unfilled_workers)
                 )
         paths.append(gaps_path)
+    else:
+        (destination / "coverage_gaps.csv").unlink(missing_ok=True)
     return tuple(paths)
 
 
 def export_schedule_json(result: ScheduleResult, output_dir: str | Path) -> Path:
-    """Write the complete schedule result as structured JSON."""
+    """Serialize schedule metadata, assignments, hours, and gaps to JSON.
+
+    Creates ``output_dir`` if needed and returns the path to ``schedule.json``.
+    """
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -358,6 +389,7 @@ def export_schedule_json(result: ScheduleResult, output_dir: str | Path) -> Path
 def _style_excel_sheet(
     sheet: Worksheet, widths: tuple[int, ...], table_name: str
 ) -> None:
+    """Apply common header styling, column widths, and an Excel table."""
     sheet.freeze_panes = "A2"
     for column, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
@@ -383,6 +415,7 @@ def _style_excel_sheet(
 
 
 def _unique_sheet_title(base: str, existing_titles: set[str]) -> str:
+    """Sanitize a worksheet title and make it unique within a workbook."""
     title = re.sub(r"[\[\]:*?/\\]", "-", base).strip("'")[:31] or "Weekly Grid"
     candidate = title
     suffix_number = 2
@@ -394,6 +427,7 @@ def _unique_sheet_title(base: str, existing_titles: set[str]) -> str:
 
 
 def _style_weekly_grid(sheet: Worksheet, hour_count: int) -> None:
+    """Style a calendar grid with fixed headers and filled/gap cell tints."""
     thin_border = Border(
         left=Side(style="thin", color="D9E2F3"),
         right=Side(style="thin", color="D9E2F3"),
@@ -452,6 +486,12 @@ def _add_weekly_grid_sheet(
     result: ScheduleResult,
     data: ScheduleInput | None,
 ) -> None:
+    """Add one gym's Monday-to-Sunday grid using recognized slot coordinates.
+
+    Assignment names share a cell when they work the same hour. Unfilled
+    positions are appended as ``N UNFILLED``; unrecognized slots are exported
+    separately by :func:`export_schedule_xlsx`.
+    """
     if data is not None:
         slots = set(data.slots)
     else:
@@ -509,7 +549,21 @@ def export_schedule_xlsx(
     output_dir: str | Path,
     data: ScheduleInput | None = None,
 ) -> Path:
-    """Write a formatted Excel workbook containing schedule and workload tables."""
+    """Create a formatted workbook with summary, assignment, and calendar sheets.
+
+    Adds a weekly grid for each gym when its slot values contain recognizable
+    weekday/time data. Unrecognized assignment and gap slots are preserved on
+    an ``Unmapped Slots`` sheet rather than omitted.
+
+    Args:
+        result: Solver output to export.
+        output_dir: Directory in which to create ``schedule.xlsx``.
+        data: Optional original input used for gym order, available slot
+            columns, employee hour caps, and availability totals.
+
+    Returns:
+        The path to the saved workbook.
+    """
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
 

@@ -123,6 +123,16 @@ class ScheduleOutputTests(unittest.TestCase):
             self.assertIn("ScheduleAssignments", workbook["Schedule"].tables)
             workbook.close()
 
+    def test_complete_export_removes_stale_coverage_gaps_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            gap_path = Path(directory) / "coverage_gaps.csv"
+            gap_path.write_text("stale gap\n", encoding="utf-8")
+
+            paths = export_schedule_csv(self.result, directory)
+
+            self.assertEqual(paths, (Path(directory) / "schedule.csv",))
+            self.assertFalse(gap_path.exists())
+
     def test_weekly_grid_orders_days_and_hours_and_marks_staffing(self) -> None:
         slots = (
             "Mon-10",

@@ -10,6 +10,8 @@ htmlcov/
 
 # Virtual environments
 .venv/
+.build-venv/
+.build-venv-macos/
 venv/
 env/
 
@@ -22,6 +24,7 @@ env/
 build/
 dist/
 *.egg-info/
+*.spec
 /output/
 
 # Editor and operating-system files

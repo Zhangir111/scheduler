@@ -1,0 +1,3 @@
+gym,workers_per_slot,open_slots
+Main,2,Mon-7;Mon-8;Mon-9;Mon-10
+Secondary,1,Mon-7;Mon-8
